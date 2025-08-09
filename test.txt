@@ -1,0 +1,267 @@
+
+
+require('dotenv').config()
+const { Bot, GrammyError, HttpError, InlineKeyboard, Keyboard } = require('grammy');
+const { getTarif } = require('./config');
+
+
+const bot = new Bot(process.env.BOT_API);
+
+const users = {}
+
+const KEYBOARD = new InlineKeyboard()
+   .text('🏧Deposit', 'deposit')
+   .text('💎partners', 'partners')
+   .row()
+   .text('⭐️premium', 'premium')
+   .text('📙information', 'information')
+   .row()
+   .text('🧑‍💼support', 'support')
+   .text('💭community', 'community');
+
+let currentTime = 30_000;
+let sendedMesseges = 0;
+let currentBalance = 0;
+let currentDiscound = 0;
+
+bot.api.setMyCommands([
+   {
+      command: 'start',
+      description: 'lanseaza botul',
+   },
+   {
+      command: 'cash',
+      description: 'arata cashul',
+   },
+   {
+      command: 'refer',
+      description: 'referale'
+   },
+   {
+      command: 'invite',
+      description: 'invita'
+   },
+   {
+      command: 'balance',
+      description: "balanta"
+   }
+])
+
+bot.command('start', async (ctx) => {
+   // await ctx.reply('</br></br>Welcome!  </br>Thanks for joining our bot. </br>Earn rewards by inviting your friends using /refer 🎁',
+   //    {
+   //       parse_mode: 'HTML',
+   //    }
+   // )
+   await ctx.replyWithPhoto(
+      "https://static.vecteezy.com/system/resources/thumbnails/040/721/309/small_2x/ai-generated-a-cute-gecko-with-a-colorful-pattern-looking-at-camera-generated-by-ai-free-photo.jpg",
+      {
+         caption: "\n\n👋*Welcome!* \nThanks for joining our bot.\nEarn rewards by inviting your friends using /refer 🎁",
+         parse_mode: "Markdown",
+         reply_markup: KEYBOARD,
+      }
+   );
+
+   const userId = ctx.from.id;
+   const args = ctx.message.text.split(" ");
+
+   if (!users[userId]) {
+      users[userId] = {
+         balance: 0,
+         userId,
+         invites: [],
+         tarif: 0,
+         time: 0,
+         referrals: null,
+         invitedBy: null,
+      }
+
+      let invitedBy = null;
+      if (args[1]) {
+         invitedBy = parseInt(args[1]);
+
+         if (invitedBy === userId) invitedBy = null;
+
+         if (invitedBy) {
+            if (!users[invitedBy].referrals) {
+               users[invitedBy].referrals = [];
+            }
+            users[invitedBy].referrals.push(userId);
+            users[userId].invitedBy = invitedBy;
+         }
+      }
+   }
+
+   // console.log('users', users);
+   // let invitedBy = null;
+
+
+   // if (args[1]) {
+   //    invitedBy = parseInt(args[1]);
+
+   //    if (invitedBy === userId) invitedBy = null;
+
+   //    if (invitedBy) {
+   //       if (!referrals.has(invitedBy)) {
+   //          referrals.set(invitedBy, []);
+   //       }
+   //       referrals.get(invitedBy).push(userId);
+   //    }
+   // }
+});
+
+bot.callbackQuery('deposit', async (ctx) => {
+
+   const depositKeyboard = new InlineKeyboard()
+      .text('+dep', 'dep')
+      .row()
+      .text('back', 'delete')
+
+   await ctx.reply('💰вход: 10-49,99$ - депозит работает 24 часа - 1,5%\n  💰вход: 50-99,99$ - депозит работает 168 часов - 1,7%\n💰вход: 100-499,99$ - депозит работает 336 часов - 2%\n  💰вход: 500-999,99$ - депозит работает 504 часов - 2,5\n💰вход: 1000-4999,99$ - депозит работает 672 часа - 3%\n', {
+      reply_markup: depositKeyboard
+   })
+});
+
+bot.callbackQuery('dep', async (ctx) => {
+
+   const depKeyboard = new InlineKeyboard()
+      .text('USDT - TRC20', 'value_1')
+      .row()
+      .text('USDT - BEP20', 'value_1')
+      .row()
+      .text('🚫close', 'delete')
+
+   ctx.reply(
+      '➕Пополнить' +
+      'Вы собираетесь пополнить ваш Депозитный счёт' +
+      'Выберете способ пополнения'
+      ,
+      {
+         reply_markup: depKeyboard,
+      }
+   )
+})
+
+bot.callbackQuery("delete", async (ctx) => {
+   await ctx.answerCallbackQuery();
+   await ctx.deleteMessage();
+});
+
+bot.callbackQuery("depo", async (ctx) => {
+   const userId = ctx.from.id;
+
+   if (!users[userId]) {
+      await ctx.reply("Mai întâi apasă /start");
+      return;
+   }
+
+   const depositAmount = 100;
+   users[userId].balance += depositAmount;
+
+   await ctx.reply(`✅ Ai depus ${depositAmount} USDT.`);
+
+   const invitedUser = users[userId].invitedBy;
+   if (invitedUser && users[invitedUser]) {
+      const bonus = depositAmount * 0.1;
+      users[invitedUser].balance += bonus;
+
+      await ctx.api.sendMessage(invitedUser, `🎁 Ai primit un bonus de ${bonus} USDT pentru că ai invitat pe ${ctx.from.first_name}`);
+   }
+});
+
+bot.command("invite", async (ctx) => {
+   const userId = ctx.from.id;
+   const botUsername = ctx.me.username;
+
+   const referralLink = `https://t.me/${botUsername}?start=${userId}`;
+
+   await ctx.reply(
+      `🔗 Invite your friends using this link:\n${referralLink}\n\n` +
+      `When someone joins using your link and makes a deposit, you'll get a bonus!`
+   );
+});
+
+bot.command("balance", async (ctx) => {
+   const userId = ctx.from.id;
+   const user = users[userId];
+   if (!user) {
+      await ctx.reply("Nu ești înregistrat. Folosește /start.");
+      return;
+   }
+
+   await ctx.reply(`💰 Soldul tău este: ${user.balance} USDT`);
+});
+
+bot.hears('show', async (ctx) => {
+   ctx.reply(JSON.stringify(users));
+});
+
+bot.command("refer", async (ctx) => {
+   const userId = ctx.from.id;
+   const botUsername = ctx.me.username;
+   const referralLink = `https://t.me/${botUsername}?start=${userId}`;
+
+   const referMenu = new InlineKeyboard()
+      .text('back', 'delete');
+
+   await ctx.reply(
+      `🔗 Invite your friends using this link:\n${referralLink}\n\n` +
+      `When someone joins using your link and makes a deposit, you'll get a bonus!`,
+      {
+         reply_markup: referMenu
+      }
+   );
+});
+
+bot.hears('id', async (ctx) => {
+   await ctx.reply(`your id : ${ctx.from.id}`);
+});
+
+bot.command('cash', async (ctx) => {
+   await ctx.reply(`your cash : ${currentBalance}`);
+});
+
+bot.on('message', async (ctx) => {
+   const message = parseInt(ctx.message.text);
+   if (typeof (typeof (message) === 'number')) {
+      const { time, discound } = getTarif(message);
+
+      await ctx.reply(`your tarif is : ${discound}`);
+
+      currentTime = time;
+      currentDiscound = discound;
+      currentBalance = message;
+
+      currentBalance = currentBalance * currentDiscound;
+      sendedMesseges++;
+
+      const count = setInterva(async () => {
+         currentBalance = (currentBalance * currentDiscound).toFixed(2);
+         sendedMesseges++;
+
+         if (sendedMesseges == 4) {
+            clearInterval(count);
+         }
+      }, 10000);
+
+
+   }
+})
+
+bot.catch((err) => {
+   const ctx = err.ctx;
+   console.error(`Error while handling update ${ctx.update.update_id}:`);
+   const e = err.errorl;
+
+   if (e instanceof GrammyError) {
+      console.error('Error in request:', e.description);
+   } else if (e instanceof HttpError) {
+      console.error('Could not contact Telegram:', e);
+   } else {
+      console.error('Unknown error:', e);
+   }
+});
+
+bot.start();
+
+
